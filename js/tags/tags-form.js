@@ -8,6 +8,7 @@ import {
   getSortState,
   setSortField,
   resortTags,
+  refreshBooksCache,
 } from "./tags-data.js";
 import { renderTagList } from "./tags-render.js";
 import { friendlyErrorMessage } from "../error-messages.js";
@@ -147,6 +148,7 @@ async function performSave({ name, def, type, oldName, isRename, mergingIntoExis
         btn.textContent = `${mergingIntoExisting ? "合併中" : "確認中"}... (${attempt}/${attempts})`;
       },
     });
+    if (isRename) await refreshBooksCache();
     setAllTags(confirmedTags);
     updateTagCountSubtitle();
     renderTagList(getAllTags(), getAllTags().length);
@@ -236,6 +238,7 @@ async function performDelete(name) {
         btn.textContent = `刪除中... (${attempt}/${attempts})`;
       },
     });
+    await refreshBooksCache();
     setAllTags(confirmedTags);
     renderTagList(getAllTags(), getAllTags().length);
     updateTagCountSubtitle();

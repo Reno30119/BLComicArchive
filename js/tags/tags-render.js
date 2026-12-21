@@ -1,6 +1,6 @@
 // 標籤清單渲染：把標籤資料畫成 #tagList 裡的列表項目（不處理點擊事件，
 // 點擊/編輯/刪除的互動邏輯由 tags-form.js 用事件委派的方式統一處理）。
-import { getTagUsageCounts } from "./tags-data.js";
+import { getTagUsageCounts, getSeriesVolumeCounts } from "./tags-data.js";
 
 function escapeHtml(str) {
   return String(str)
@@ -37,9 +37,10 @@ export function renderTagList(data, totalCount) {
     : `標籤清單（共 ${data.length} 個）`;
 
   const counts = getTagUsageCounts();
+  const seriesCounts = getSeriesVolumeCounts();
 
   function renderItem(t) {
-    const cnt = counts[t.name] || 0;
+    const cnt = (t.type === "series" ? seriesCounts[t.name] : counts[t.name]) || 0;
     const cntText =
       cnt > 0 ? `<span class="tag-count">${cnt} 本</span>` : "";
     const defHtml = t.definition

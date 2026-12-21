@@ -15,7 +15,7 @@ export function setAllTags(tags) {
 }
 
 // ── 排序 ──
-// 依名稱（中文筆畫）或使用次數排序；兩個類型分區（系列／內容）各自維持這個
+// 依名稱（中文筆畫）或顯示本數排序；兩個類型分區（系列／內容）各自維持這個
 // 排序，不會打散分區。比照 list.html 排序 UI「同一個欄位再點一次會反轉方向」
 // 的操作習慣。
 let currentSortField = "name";
@@ -37,10 +37,13 @@ export function setSortField(field) {
 
 export function sortTags(tags) {
   const counts = getTagUsageCounts();
+  const seriesCounts = getSeriesVolumeCounts();
+  const countFor = (tag) =>
+    (tag.type === "series" ? seriesCounts[tag.name] : counts[tag.name]) || 0;
   return [...tags].sort((a, b) => {
     const diff =
       currentSortField === "usage"
-        ? (counts[a.name] || 0) - (counts[b.name] || 0)
+        ? countFor(a) - countFor(b)
         : String(a.name || "").localeCompare(String(b.name || ""), "zh-Hant");
     return currentSortDir === "asc" ? diff : -diff;
   });
@@ -83,6 +86,37 @@ export function getTagUsageCounts() {
   }
 }
 
+// 系列本數以書名去重，避免同一本書的多筆評論重複計算日版集數。
+export function getSeriesVolumeCounts() {
+  try {
+    const books = JSON.parse(localStorage.getItem(CACHE_KEY) || "[]");
+    if (!Array.isArray(books)) return {};
+    const seenTitles = new Set();
+    const counts = Object.create(null);
+    for (const book of books) {
+      const title = String(book.title || "").trim();
+      if (!title || seenTitles.has(title)) continue;
+      seenTitles.add(title);
+
+      const status = String(book.jpStatus ?? "").normalize("NFKC").trim();
+      const number = status.match(/\d+/);
+      const volumes = number ? Number(number[0]) : /^(完|完結)$/.test(status) ? 1 : 0;
+      const tags = new Set(
+        String(book.tags || "")
+          .split(/[,、]+/)
+          .map((tag) => tag.trim())
+          .filter(Boolean),
+      );
+      for (const tag of tags) {
+        counts[tag] = (counts[tag] || 0) + volumes;
+      }
+    }
+    return counts;
+  } catch {
+    return {};
+  }
+}
+
 export function updateTagCountSubtitle() {
   const seriesCount = allTags.filter((t) => t.type === "series").length;
   const contentCount = allTags.length - seriesCount;
@@ -92,7 +126,15 @@ export function updateTagCountSubtitle() {
       ? `共 ${allTags.length} 個標籤定義（🧩 ${seriesCount} 系列／🏷️ ${contentCount} 內容）`
       : `共 ${allTags.length} 個標籤定義`;
   if (!hasBooksCache()) {
-    el.textContent += "・尚未讀取書庫資料，使用次數可能不準確";
+    el.textContent += "・尚未讀取書庫資料，本數及使用次數可能不準確";
+  }
+}
+
+export async function refreshBooksCache() {
+  try {
+    await BookArchive.loadBooks({ refresh: true });
+  } catch (err) {
+    console.error("更新書庫統計資料失敗:", err);
   }
 }
 
@@ -100,15 +142,11 @@ export async function loadTags() {
   const listDiv = document.getElementById("tagList");
   listDiv.innerHTML = `<p class="tag-list-empty">載入中...</p>`;
   try {
-    allTags = await BookArchive.fetchJson(
-      "readTags",
-      {},
-      {
-        timeoutMs: 30000,
-        retries: 1,
-      },
-    );
-    allTags = sortTags(allTags);
+    const [tags] = await Promise.all([
+      BookArchive.fetchJson("readTags", {}, { timeoutMs: 30000, retries: 1 }),
+      refreshBooksCache(),
+    ]);
+    allTags = sortTags(tags);
     updateTagCountSubtitle();
     renderTagList(allTags, allTags.length);
   } catch (err) {
